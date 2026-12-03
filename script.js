@@ -188,26 +188,12 @@ backToThemeButton.addEventListener("click", function () {
    記録開始
 ========================= */
 
+/* =========================
+   確認画面から機器選択画面へ
+========================= */
+
 startRecordingButton.addEventListener("click", function () {
-
-    /* 記録画面に内容を表示する */
-    recordingTitle.textContent = sessionTitle;
-    recordingTopic.textContent = sessionTopic;
-
-    /* 記録状態を設定する */
-    recordingStarted = true;
-    recordingStartTime = Date.now();
-
-    recordingStatus.textContent = "記録中";
-
-    /* 記録画面へ移動 */
-    showScreen(recordingScreen);
-
-    /* 経過時間を更新する */
-    updateRecordingTimer();
-
-    /* 1秒ごとに更新する */
-    timerInterval = setInterval(updateRecordingTimer, 1000);
+    showScreen(deviceScreen);
 });
 
 
