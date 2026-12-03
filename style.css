@@ -609,3 +609,44 @@ button:hover {
         min-height: 220px;
     }
 }
+
+/* =========================
+   カメラ・マイク選択画面
+========================= */
+
+.device-setting {
+    margin-top: 24px;
+}
+
+.device-setting label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.device-setting select {
+    width: 100%;
+    padding: 14px;
+    border: 1px solid #deded5;
+    border-radius: 10px;
+    background: #fff;
+    color: #343631;
+    font: inherit;
+    cursor: pointer;
+}
+
+.device-setting select:focus {
+    outline: 2px solid #c9d8c7;
+    border-color: transparent;
+}
+
+.device-status {
+    margin-top: 18px;
+    padding: 14px;
+    border-radius: 10px;
+    background: #f1f5ef;
+    color: #6f7068;
+    font-size: 13px;
+    line-height: 1.8;
+}
