@@ -181,6 +181,64 @@
     </section>
 
 
+    <!-- カメラ・マイク選択画面 -->
+    <section id="deviceScreen" class="screen hidden">
+
+        <header class="app-header">
+            <div class="logo">AI</div>
+            <span>AIハンズフリーホワイトボード</span>
+        </header>
+
+        <main class="confirm-container">
+
+            <button id="backToConfirmButton" class="back-button">
+                ← 内容確認に戻る
+            </button>
+
+            <p class="eyebrow">DEVICE SETTINGS</p>
+
+            <h1>カメラ・マイクを設定する</h1>
+
+            <p class="description">
+                記録に使用するカメラとマイクを選択してください。
+            </p>
+
+            <div class="device-setting">
+
+                <label for="cameraSelect">使用するカメラ</label>
+
+                <select id="cameraSelect">
+                    <option value="">カメラを読み込んでください</option>
+                </select>
+
+            </div>
+
+            <div class="device-setting">
+
+                <label for="microphoneSelect">使用するマイク</label>
+
+                <select id="microphoneSelect">
+                    <option value="">マイクを読み込んでください</option>
+                </select>
+
+            </div>
+
+            <button id="refreshDevicesButton" class="secondary-button">
+                機器一覧を再取得する
+            </button>
+
+            <p id="deviceStatus" class="device-status">
+                カメラ・マイクの一覧はまだ取得していません。
+            </p>
+
+            <button id="startDeviceRecordingButton" class="primary-button">
+                選択を確定して記録開始 →
+            </button>
+
+        </main>
+
+    </section>
+
     <!-- 記録中画面 -->
     <section id="recordingScreen" class="screen hidden">
 
