@@ -195,9 +195,11 @@ def recognize_text(reader, frame, point, board_roi):
 # JSON保存
 # =========================
 
-def save_events(events):
+def save_events(events, output_path=None):
+    if output_path is None:
+        output_path = OUTPUT_PATH
 
-    with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
+    with open(output_path, "w", encoding="utf-8") as f:
         json.dump(
             events,
             f,
@@ -210,26 +212,26 @@ def save_events(events):
 # メイン処理
 # =========================
 
-def main(stop_event, meeting_dir, start_time):
+def main(
+    stop_event,
+    meeting_dir,
+    start_time,
+    camera_id=None,
+    board_roi=None,
+    display_window=True,
+    frame_callback=None
+):
 
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             f"モデルが見つかりません: {MODEL_PATH}"
         )
 
-    camera_id = select_camera()
-
-    camera = cv2.VideoCapture(
-        camera_id,
-        cv2.CAP_DSHOW
-    )
-
-    if not camera.isOpened():
-        raise RuntimeError("カメラを起動できません。")
+    if camera_id is None:
+        camera_id = select_camera()
 
     events = []
-    global OUTPUT_PATH
-    OUTPUT_PATH = meeting_dir / "events.json"
+    events_path = meeting_dir / "events.json"
 
     # OCRモデルの読み込み
     print("OCRを準備しています...")
@@ -249,15 +251,46 @@ def main(stop_event, meeting_dir, start_time):
         min_tracking_confidence=0.5
     )
 
+    camera = cv2.VideoCapture(
+        camera_id,
+        cv2.CAP_DSHOW
+    )
+
+    if not camera.isOpened():
+        camera.release()
+        raise RuntimeError("カメラを起動できません。")
+
     try:
-        board_roi = select_board(camera)
+        ret, frame = camera.read()
+
+        if not ret:
+            raise RuntimeError("カメラから映像を取得できません。")
+
+        if board_roi is None:
+            board_roi = select_board(camera)
+        else:
+            x, y, width, height = map(int, board_roi)
+            frame_height, frame_width = frame.shape[:2]
+
+            if (
+                x < 0
+                or y < 0
+                or width <= 0
+                or height <= 0
+                or x + width > frame_width
+                or y + height > frame_height
+            ):
+                raise ValueError("ホワイトボード範囲がカメラ映像の範囲外です。")
+
+            board_roi = (x, y, width, height)
 
 
         stable_point = None
         stable_start = None
         already_recorded = False
 
-        cv2.namedWindow(WINDOW_NAME)
+        if display_window:
+            cv2.namedWindow(WINDOW_NAME)
 
         with HandLandmarker.create_from_options(options) as landmarker:
 
@@ -266,8 +299,7 @@ def main(stop_event, meeting_dir, start_time):
                 ret, frame = camera.read()
 
                 if not ret:
-                    print("映像を取得できません。")
-                    break
+                    raise RuntimeError("映像を取得できません。")
 
                 # OCR用に描画前の画像を保持
                 clean_frame = frame.copy()
@@ -395,7 +427,7 @@ def main(stop_event, meeting_dir, start_time):
                         }
 
                         events.append(event)
-                        save_events(events)
+                        save_events(events, events_path)
 
                         print("保存しました:", event)
 
@@ -406,26 +438,34 @@ def main(stop_event, meeting_dir, start_time):
                     stable_start = None
                     already_recorded = False
 
-                cv2.imshow(WINDOW_NAME, frame)
+                if frame_callback is not None:
+                    frame_callback(frame)
 
-                key = cv2.waitKey(10) & 0xFF
-
-                if key in (ord("q"), ord("Q"), 27):
-                    print("カメラと録音を終了します。")
-                    stop_event.set()
+                if stop_event.is_set():
                     break
 
-                if cv2.getWindowProperty(
-                    WINDOW_NAME,
-                    cv2.WND_PROP_VISIBLE
-                ) < 1:
-                    stop_event.set()
-                    break
+                if display_window:
+                    cv2.imshow(WINDOW_NAME, frame)
+
+                    key = cv2.waitKey(10) & 0xFF
+
+                    if key in (ord("q"), ord("Q"), 27):
+                        print("カメラと録音を終了します。")
+                        stop_event.set()
+                        break
+
+                    if cv2.getWindowProperty(
+                        WINDOW_NAME,
+                        cv2.WND_PROP_VISIBLE
+                    ) < 1:
+                        stop_event.set()
+                        break
 
     finally:
         stop_event.set()
         camera.release()
-        cv2.destroyAllWindows()
+        if display_window:
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

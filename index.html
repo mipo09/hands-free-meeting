@@ -200,7 +200,7 @@
             <h1>カメラ・マイクを設定する</h1>
 
             <p class="description">
-                記録に使用するカメラとマイクを選択してください。
+                使用するカメラとマイクを選び、プレビュー画像でホワイトボードの範囲を指定してください。
             </p>
 
             <div class="device-setting">
@@ -208,7 +208,7 @@
                 <label for="cameraSelect">使用するカメラ</label>
 
                 <select id="cameraSelect">
-                    <option value="">カメラを読み込んでください</option>
+                    <option value="">カメラ一覧を取得してください</option>
                 </select>
 
             </div>
@@ -218,21 +218,41 @@
                 <label for="microphoneSelect">使用するマイク</label>
 
                 <select id="microphoneSelect">
-                    <option value="">マイクを読み込んでください</option>
+                    <option value="">マイク一覧を取得してください</option>
                 </select>
 
             </div>
 
-            <button id="refreshDevicesButton" class="secondary-button">
-                機器一覧を再取得する
+            <button id="refreshDevicesButton" type="button" class="secondary-button">
+                カメラ・マイク一覧を取得する
             </button>
 
-            <p id="deviceStatus" class="device-status">
-                カメラ・マイクの一覧はまだ取得していません。
+            <div class="device-preview">
+                <h2>ホワイトボード範囲の指定</h2>
+                <p>カメラのプレビューを撮影し、ホワイトボードをドラッグして囲んでください。</p>
+                <button id="previewCameraButton" type="button" class="secondary-button" disabled>
+                    カメラ映像を表示する
+                </button>
+                <canvas
+                    id="boardSelectionCanvas"
+                    class="board-selection-canvas hidden"
+                    aria-label="ホワイトボード範囲をドラッグして選択"
+                ></canvas>
+                <p id="boardSelectionStatus" class="device-status">
+                    カメラ映像を表示すると範囲を選択できます。
+                </p>
+            </div>
+
+            <p id="deviceStatus" class="device-status" aria-live="polite">
+                最初にカメラ・マイク一覧を取得してください。
             </p>
 
-            <button id="startDeviceRecordingButton" class="primary-button">
-                選択を確定して記録開始 →
+            <button id="startDeviceRecordingButton" type="button" class="primary-button" disabled>
+                選択した機器で記録開始 →
+            </button>
+
+            <button id="startTestModeButton" type="button" class="secondary-button">
+                テストモードで動作確認（実機は使用しません）
             </button>
 
         </main>
@@ -284,12 +304,18 @@
 
                     <div class="camera-placeholder">
 
-                        <span>📷</span>
+                        <img
+                            id="liveCameraImage"
+                            class="live-camera-image hidden"
+                            alt="記録中のカメラ映像"
+                        >
 
-                        <p>カメラ映像表示エリア</p>
+                        <span id="cameraPlaceholderIcon">📷</span>
+
+                        <p id="cameraState">カメラ待機中</p>
 
                         <small>
-                            Pythonとの接続後、映像が表示されます。
+                            選択したカメラで指さしとホワイトボードを認識します。
                         </small>
 
                     </div>
@@ -303,14 +329,14 @@
                     <div class="status-card">
 
                         <span class="status-dot"></span>
-                        マイク接続待機中
+                        <span id="audioState">マイク待機中</span>
 
                     </div>
 
                     <div class="status-card">
 
                         <span class="status-dot"></span>
-                        文字起こし待機中
+                        <span id="transcriptionState">文字起こし待機中</span>
 
                     </div>
 
@@ -318,10 +344,8 @@
 
             </div>
 
-            <div class="recording-notice">
-                現在はGUIの動作確認用です。
-                実際のカメラ・マイク・文字起こし機能は
-                Pythonとの接続後に動作します。
+            <div id="recordingNotice" class="recording-notice" aria-live="polite">
+                カメラ・マイクを準備しています。
             </div>
 
             <button id="stopRecordingButton" class="stop-button">
@@ -356,6 +380,9 @@
             <div id="transcriptText" class="transcript-text">
                 ここに文字起こし結果が表示されます。
             </div>
+
+            <p class="session-label">AI要約</p>
+            <p id="summaryText" class="session-value"></p>
 
             <button id="backToInputButton" type="button" class="back-button">
                 ← テーマ入力に戻る

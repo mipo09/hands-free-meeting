@@ -1,24 +1,17 @@
-import sounddevice as sd
-import soundfile as sf
-import numpy as np
-import whisper
-import os
-import ollama
+import ctypes
 import json
 import threading
 import time
-import ctypes
-
-from pathlib import Path
 from datetime import datetime
-from camera_processor import main as camera_main
-from audio_processor import list_microphones
+from pathlib import Path
 
-# =========================
-# マイク選択
-# =========================
+
+BASE_DIR = Path(__file__).resolve().parent
+
 
 def select_microphone():
+    from audio_processor import list_microphones
+
     available = list_microphones()
 
     if not available:
@@ -33,181 +26,136 @@ def select_microphone():
                 return selected
 
             print("一覧にある番号を入力してください。")
-
         except ValueError:
             print("数字を入力してください。")
 
 
-samplerate = 16000
-channels = 1
-
-recording = []
-
-import ctypes
-
-# Windowsがスリープしないようにする
 def prevent_sleep():
     ctypes.windll.kernel32.SetThreadExecutionState(
         0x80000000 | 0x00000001 | 0x00000002
     )
 
-# スリープ防止を解除する
+
 def allow_sleep():
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
 
 
+def run_session(
+    purpose_name,
+    title,
+    theme,
+    microphone_id,
+    camera_id,
+    board_roi,
+    stop_event,
+    status_callback=None,
+    display_window=True,
+    frame_callback=None
+):
+    import numpy as np
+    import ollama
+    import sounddevice as sd
+    import soundfile as sf
+    import whisper
 
-def callback(indata, frames, time, status):
-    if status:
-        print(status)
-    recording.append(indata.copy())
+    from camera_processor import main as camera_main
 
-#＝＝＝会議フォルダーの作成＝＝＝
-from datetime import datetime
+    if status_callback is None:
+        status_callback = lambda status: None
 
+    if stop_event.is_set():
+        raise RuntimeError("記録の開始が取り消されました。")
 
-meeting_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    if microphone_id is None:
+        microphone_id = select_microphone()
 
-meeting_dir = os.path.join("meeting_data", meeting_id)
+    meeting_id = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
+    meeting_dir = BASE_DIR / "meeting_data" / meeting_id
+    audio_dir = meeting_dir / "audio"
+    transcript_dir = meeting_dir / "transcript"
+    camera_dir = meeting_dir / "camera"
+    summary_dir = meeting_dir / "summary"
+    whiteboard_dir = meeting_dir / "whiteboard"
 
-os.makedirs(meeting_dir, exist_ok=True)
-
-
-audio_dir = os.path.join(meeting_dir, "audio")
-transcript_dir = os.path.join(meeting_dir, "transcript")
-camera_dir = os.path.join(meeting_dir, "camera")
-summary_dir = os.path.join(meeting_dir, "summary")
-whiteboard_dir = os.path.join(meeting_dir, "whiteboard")
-
-for d in [
-    audio_dir,
-    transcript_dir,
-    camera_dir,
-    summary_dir,
-    whiteboard_dir
-]:
-    os.makedirs(d, exist_ok=True)
-
-print("利用目的を選択してください")
-print("1：会議")
-print("2：授業")
-
-while True:
-    purpose = input("番号を入力してください：")
-
-    if purpose == "1":
-        purpose_name = "会議"
-        break
-    elif purpose == "2":
-        purpose_name = "授業"
-        break
-    else:
-        print("1 または 2 を入力してください。")
-
-theme = input(f"{purpose_name}のテーマを入力してください：")
-
-print("Enterキーを押すと録音を開始します。")
-input()
-
-
-print("録音・カメラ処理を開始します。")
-
-# マイク選択
-device_id = select_microphone()
-
-stop_event = threading.Event()
-meeting_path = Path(meeting_dir).resolve()
-
-prevent_sleep()
-
-try:
-    with sd.InputStream(
-        device=device_id,
-        samplerate=samplerate,
-        channels=channels,
-        callback=callback
+    for directory in (
+        audio_dir,
+        transcript_dir,
+        camera_dir,
+        summary_dir,
+        whiteboard_dir
     ):
-        start_time = time.monotonic()
-        camera_main(stop_event, meeting_path, start_time)
+        directory.mkdir(parents=True, exist_ok=True)
 
-finally:
-    stop_event.set()
-    allow_sleep()
+    recording = []
 
+    def callback(indata, frames, time_info, status):
+        if status:
+            print(status)
+        recording.append(indata.copy())
 
-print("録音終了")
+    prevent_sleep()
 
-audio = np.concatenate(recording, axis=0)
+    try:
+        with sd.InputStream(
+            device=microphone_id,
+            samplerate=16000,
+            channels=1,
+            callback=callback
+        ):
+            start_time = time.monotonic()
+            status_callback("recording")
+            camera_main(
+                stop_event,
+                meeting_dir,
+                start_time,
+                camera_id=camera_id,
+                board_roi=board_roi,
+                display_window=display_window,
+                frame_callback=frame_callback
+            )
+    finally:
+        stop_event.set()
+        allow_sleep()
 
-audio_path = os.path.join(audio_dir, "record.wav")
+    if not recording:
+        raise RuntimeError("録音データがありません。")
 
-sf.write(audio_path, audio, samplerate)
+    audio_path = audio_dir / "record.wav"
+    sf.write(audio_path, np.concatenate(recording, axis=0), 16000)
 
-print("文字起こし中...")
+    status_callback("transcribing")
+    model = whisper.load_model("base")
+    transcription = model.transcribe(str(audio_path), language="ja")
+    transcript = transcription["text"]
 
-model = whisper.load_model("base")
+    transcript_path = transcript_dir / "transcript.txt"
+    transcript_path.write_text(transcript, encoding="utf-8")
 
-result = model.transcribe(audio_path, language="ja")
+    events_path = meeting_dir / "events.json"
+    if events_path.exists():
+        events = json.loads(events_path.read_text(encoding="utf-8"))
+    else:
+        events = []
 
-print("\n======================")
-print("文字起こし結果")
-print("======================")
-print(result["text"])
-print("======================")
+    meeting_data = {
+        "purpose": purpose_name,
+        "title": title,
+        "theme": theme,
+        "transcript": transcript,
+        "events": events,
+        "participants": [],
+    }
 
-
-#＝＝＝文字起こし結果の保存＝＝＝
-transcript_path = os.path.join(
-    transcript_dir,
-    "transcript.txt"
-)
-
-with open(transcript_path, "w", encoding="utf-8") as f:
-    f.write(result["text"])
-    
-print(f"文字起こし結果を {transcript_path} に保存しました。")
-
-
-# =========================
-# カメライベントの読み込み
-# =========================
-
-events_path = meeting_path / "events.json"
-
-if events_path.exists():
-
-    with open(
-        events_path,
-        "r",
-        encoding="utf-8"
-    ) as f:
-        events = json.load(f)
-
-else:
-    events = []
-
-
-# =========================
-# 会議データ
-# =========================
-
-meeting_data = {
-    "purpose": purpose_name,
-    "theme": theme,
-    "transcript": result["text"],
-    "events": events,
-    "participants": [],
-}
-
-
-#要約プロンプト
-prompt = f"""
+    prompt = f"""
 あなたは音声から会議や授業の内容を整理するAIです。
 
 以下の情報をもとに、内容を正確に整理してください。
 
 【用途】
 {meeting_data['purpose']}
+
+【タイトル】
+{meeting_data['title']}
 
 【テーマ】
 {meeting_data['theme']}
@@ -226,7 +174,6 @@ prompt = f"""
 
 挙手イベントでは、その時刻付近の発言内容を重要情報として扱う。
 指さしイベントでは、指さした場所の文字・内容を重要情報として扱う。
-
 
 ━━━━━━━━━━━━━━━━━━
 【用途による整理方法】
@@ -284,37 +231,58 @@ prompt = f"""
 簡潔な表現にしてください。
 """
 
-# ===== Gemma 3 4Bで要約 =====
+    status_callback("summarizing")
+    response = ollama.chat(
+        model="gemma3:4b",
+        messages=[{"role": "user", "content": prompt}]
+    )
+    summary = response.message.content
 
-print("Gemma 3 4Bで要約中...")
+    summary_path = summary_dir / "summary.txt"
+    summary_path.write_text(summary, encoding="utf-8")
 
-response = ollama.chat(
-    model="gemma3:4b",
-    messages=[
-        {
-            "role": "user",
-            "content": prompt
-        }
-    ]
-)
-
-summary = response.message.content
-
-print("\n======================")
-print("AIによる要約")
-print("======================")
-print(summary)
-print("======================")
+    return {
+        "transcript": transcript,
+        "summary": summary,
+        "output_directory": str(meeting_dir)
+    }
 
 
-# ===== 要約結果を保存 =====
+def main():
+    print("利用目的を選択してください")
+    print("1：会議")
+    print("2：授業")
 
-summary_path = os.path.join(
-    summary_dir,
-    "summary.txt"
-)
+    while True:
+        purpose = input("番号を入力してください：")
 
-with open(summary_path, "w", encoding="utf-8") as f:
-    f.write(summary)
+        if purpose == "1":
+            purpose_name = "会議"
+            break
+        if purpose == "2":
+            purpose_name = "授業"
+            break
 
-print(f"要約結果を {summary_path} に保存しました。")
+        print("1 または 2 を入力してください。")
+
+    theme = input(f"{purpose_name}のテーマを入力してください：")
+    print("Enterキーを押すと録音を開始します。")
+    input()
+    print("録音・カメラ処理を開始します。")
+
+    run_session(
+        purpose_name=purpose_name,
+        title=theme,
+        theme=theme,
+        microphone_id=None,
+        camera_id=None,
+        board_roi=None,
+        stop_event=threading.Event(),
+        status_callback=print,
+        display_window=True
+    )
+    print("録音・処理が終了しました。")
+
+
+if __name__ == "__main__":
+    main()
